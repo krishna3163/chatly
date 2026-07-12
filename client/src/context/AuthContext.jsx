@@ -67,7 +67,9 @@ export const AuthProvider = ({ children }) => {
         if (
           error.response?.status === 401 &&
           !originalRequest._retry &&
-          !originalRequest.url?.includes('/api/auth/refresh')
+          !originalRequest.url?.includes('/api/auth/refresh') &&
+          !originalRequest.url?.includes('/api/auth/logout') &&
+          !originalRequest.url?.includes('/api/auth/login')
         ) {
           originalRequest._retry = true;
           try {
