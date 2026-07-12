@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import {
@@ -43,7 +43,7 @@ const SettingsTabInline = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
-  const fileInputRef = useRef = React.createRef();
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     if (user) {
