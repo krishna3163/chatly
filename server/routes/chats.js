@@ -5,8 +5,20 @@ import User from '../models/User.js';
 import { protect } from '../middleware/auth.js';
 import { uploadAsset } from '../utils/cloudinary.js';
 import { buildLinkPreview } from '../utils/messageFormatter.js';
+import { getCache, setCache, delCachePattern } from '../utils/cache.js';
 
 const router = express.Router();
+
+// Helper to clear chats cache for participants
+const clearChatsCacheForUsers = async (userIds) => {
+  if (!userIds || userIds.length === 0) return;
+  try {
+    const promises = userIds.map(userId => delCachePattern(`chats:user:${userId.toString()}:*`));
+    await Promise.all(promises);
+  } catch (err) {
+    console.error('[CACHE] Error clearing user chats cache:', err.message);
+  }
+};
 
 // @desc    Access or create a 1:1 chat
 // @route   POST /api/chats
@@ -50,6 +62,7 @@ router.post('/', protect, async (req, res) => {
         'users',
         '-password'
       );
+      await clearChatsCacheForUsers(chatData.users);
       res.status(200).json(fullChat);
     }
   } catch (error) {
@@ -63,8 +76,14 @@ router.post('/', protect, async (req, res) => {
 // @access  Private
 router.get('/', protect, async (req, res) => {
   const filter = req.query.filter || 'all'; // all | archived | pinned
+  const cacheKey = `chats:user:${req.user._id}:filter:${filter}`;
 
   try {
+    const cachedChats = await getCache(cacheKey);
+    if (cachedChats) {
+      return res.status(200).send(cachedChats);
+    }
+
     let query = { users: { $elemMatch: { $eq: req.user._id } } };
 
     if (filter === 'archived') {
@@ -96,6 +115,8 @@ router.get('/', protect, async (req, res) => {
       if (aPinned !== bPinned) return bPinned - aPinned;
       return new Date(b.updatedAt) - new Date(a.updatedAt);
     });
+
+    await setCache(cacheKey, chats, 600); // Cache for 10 minutes
 
     res.status(200).send(chats);
   } catch (error) {
@@ -152,6 +173,8 @@ router.post('/group', protect, async (req, res) => {
       .populate('users', '-password')
       .populate('groupAdmin', '-password');
 
+    await clearChatsCacheForUsers(parsedUsers);
+
     res.status(200).json(fullGroupChat);
   } catch (error) {
     console.error(error);
@@ -181,6 +204,7 @@ router.put('/group-rename', protect, async (req, res) => {
     if (!updatedChat) {
       return res.status(404).json({ message: 'Chat Not Found' });
     } else {
+      await clearChatsCacheForUsers(updatedChat.users);
       res.json(updatedChat);
     }
   } catch (error) {
@@ -222,6 +246,7 @@ router.put('/group-add', protect, async (req, res) => {
       .populate('users', '-password')
       .populate('groupAdmin', '-password');
 
+    await clearChatsCacheForUsers(added.users);
     res.json(added);
   } catch (error) {
     console.error(error);
@@ -261,6 +286,7 @@ router.put('/group-remove', protect, async (req, res) => {
       .populate('users', '-password')
       .populate('groupAdmin', '-password');
 
+    await clearChatsCacheForUsers([...(removed?.users || []), userId]);
     res.json(removed);
   } catch (error) {
     console.error(error);
@@ -413,6 +439,8 @@ router.post('/:chatId/messages', protect, async (req, res) => {
     }
     await chat.save();
 
+    await clearChatsCacheForUsers(chat.users);
+
     res.status(201).json(newMessage);
   } catch (error) {
     console.error(error);
@@ -435,6 +463,7 @@ router.put('/:chatId/read', protect, async (req, res) => {
     if (chat && chat.unreadCount) {
       chat.unreadCount.set(req.user._id.toString(), 0);
       await chat.save();
+      await clearChatsCacheForUsers([req.user._id]);
     }
 
     res.status(200).json({ message: 'Messages marked as read' });
@@ -506,6 +535,8 @@ router.put('/:chatId/pin', protect, async (req, res) => {
       });
     }
 
+    await clearChatsCacheForUsers([req.user._id]);
+
     res.status(200).json({ pinned: !isPinned });
   } catch (error) {
     console.error(error);
@@ -544,6 +575,7 @@ router.put('/:chatId/mute', protect, async (req, res) => {
     }
 
     await chat.save();
+    await clearChatsCacheForUsers([req.user._id]);
     res.status(200).json({ muted: duration !== 'unmute', duration });
   } catch (error) {
     console.error(error);
@@ -577,6 +609,7 @@ router.put('/:chatId/archive', protect, async (req, res) => {
       });
     }
 
+    await clearChatsCacheForUsers([req.user._id]);
     res.status(200).json({ archived: !isArchived });
   } catch (error) {
     console.error(error);
@@ -649,6 +682,8 @@ router.delete('/:chatId', protect, async (req, res) => {
     await Chat.findByIdAndUpdate(req.params.chatId, {
       $addToSet: { archivedBy: req.user._id },
     });
+
+    await clearChatsCacheForUsers([req.user._id]);
 
     res.status(200).json({ message: 'Conversation deleted' });
   } catch (error) {

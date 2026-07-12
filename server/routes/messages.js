@@ -14,8 +14,20 @@ import {
 } from '../services/messageService.js';
 import { buildLinkPreview } from '../utils/messageFormatter.js';
 import { uploadAsset } from '../utils/cloudinary.js';
+import { delCachePattern } from '../utils/cache.js';
 
 const router = express.Router();
+
+// Helper to clear chats cache for participants
+const clearChatsCacheForUsers = async (userIds) => {
+  if (!userIds || userIds.length === 0) return;
+  try {
+    const promises = userIds.map(userId => delCachePattern(`chats:user:${userId.toString()}:*`));
+    await Promise.all(promises);
+  } catch (err) {
+    console.error('[CACHE] Error clearing user chats cache:', err.message);
+  }
+};
 
 router.put('/:messageId', protect, async (req, res) => {
   const { content } = req.body;
@@ -27,6 +39,10 @@ router.put('/:messageId', protect, async (req, res) => {
   try {
     const message = await editMessage({ messageId: req.params.messageId, userId: req.user._id, content: content.trim() });
     if (!message) return res.status(404).json({ message: 'Message not found' });
+
+    const chat = await Chat.findById(message.chat);
+    if (chat) await clearChatsCacheForUsers(chat.users);
+
     res.json(message);
   } catch (error) {
     console.error(error);
@@ -40,6 +56,10 @@ router.delete('/:messageId', protect, async (req, res) => {
   try {
     const message = await deleteMessage({ messageId: req.params.messageId, userId: req.user._id, deleteType });
     if (!message) return res.status(404).json({ message: 'Message not found' });
+
+    const chat = await Chat.findById(message.chat);
+    if (chat) await clearChatsCacheForUsers(chat.users);
+
     res.json(message);
   } catch (error) {
     console.error(error);
@@ -84,6 +104,7 @@ router.post('/:messageId/forward', protect, async (req, res) => {
       forwardedMessages.push(hydrated);
 
       await Chat.findByIdAndUpdate(chatId, { latestMessage: forwarded._id });
+      await clearChatsCacheForUsers(chat.users);
     }
 
     res.status(201).json({ forwardedMessages });
