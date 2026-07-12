@@ -206,8 +206,6 @@ router.post('/:chatId/send', protect, messageLimiter, async (req, res) => {
   }
 });
 
-export default router;
-
 // ─────────────────────────────────────────────────────────────────
 // @desc    Delete a message (for me or for everyone)
 // @route   DELETE /api/messages/:messageId
